@@ -11,7 +11,6 @@ OFIM is a an optical flow-driven frame interpolation model for Infrared-visible 
 </p>
 
 ## Media
-| Fusion Comparison 1 | Fusion Comparison 2 |
 |:---:|:---:|
 | ![Fusion Comparison 1](assets/Fusion_Comparison1.gif) | ![Fusion Comparison 2](assets/Fusion_Comparison2.gif) |
 
