@@ -1,0 +1,12 @@
+/datasets/
+/outputs/
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.idea/
+.vscode/
+.DS_Store
+._*
+*.pt
+!/weights/ofim.pt

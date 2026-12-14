@@ -1,0 +1,11 @@
+numpy==1.26.3
+opencv-python==4.9.0.80
+Pillow==9.5.0
+PyYAML==6.0.3
+torch==2.1.0
+packaging==26.0
+ninja==1.13.0
+causal-conv1d==1.0.0
+einops==0.7.0
+mamba-ssm==1.0.1
+transformers==4.35.2

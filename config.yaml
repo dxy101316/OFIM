@@ -1,0 +1,73 @@
+train:
+  root: datasets/M3SVD/train
+  seed: 0
+  crop: 256
+  batch_size: 10
+  workers: 6
+  steps: 40000
+  epoch_samples: 16380
+  gap_weights: {1: 0.55, 3: 0.30, 5: 0.10, 10: 0.05}
+  peak_lr: 0.0002
+  floor_lr: 0.00001
+  warmup: 1000
+  decay: 32000
+  betas: [0.9, 0.999]
+  epsilon: 0.001
+  weight_decay: 0.000001
+  checkpoint_interval: 2000
+  log_interval: 100
+  output: outputs/train
+loss:
+  candidate_weight_prior: 0.02
+  endpoint_reconstruction: 1.0
+  inverse_iterations: 5
+  charbonnier_epsilon: 0.001
+  normalization_epsilon: 0.000001
+  validity_threshold: 0.999
+  repair_mask_threshold: 0.5
+flow:
+  projection_iterations: 4
+  align_corners: false
+  dis:
+    FinestScale: 0
+    VariationalRefinementAlpha: 40.0
+    GradientDescentIterations: 100
+    VariationalRefinementDelta: 10.0
+    VariationalRefinementGamma: 5.0
+model:
+  stem_channels: 32
+  decoder_channels: 96
+  feature_guidance_channels: 8
+  mamba_downsample: 4
+  mamba_d_state: 16
+  mamba_d_conv: 4
+  mamba_expand: 2
+  mamba_depth: 2
+  max_temporal_span: 11.0
+  flow_corr_short_px: 0.5
+  flow_corr_long_px: 1.4
+  blend_prior_epsilon: 0.0001
+  static_erode_radius: 1
+  train_threshold: 37
+  inference_threshold: 19
+  blend:
+    kernel: 25
+    window: 5
+    floor: 20
+    strength: 1.0
+    minimum: 1.0
+    ramp: 1.0
+    support: 0.75
+inference:
+  checkpoint: weights/ofim.pt
+  input: datasets/HDO/test
+  sequence: null
+  left: null
+  output: outputs/predictions
+  gap: 5
+  color: true
+  crop: null
+metrics:
+  reference: null
+  motion_quantile: 0.75
+  psnr_epsilon: 1.0e-12
