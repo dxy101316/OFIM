@@ -1,4 +1,7 @@
-/datasets/
+/datasets/**
+!/datasets/**/
+!/datasets/**/.gitkeep
+!/datasets/README.md
 /outputs/
 __pycache__/
 *.py[cod]

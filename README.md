@@ -4,6 +4,8 @@ Official implementation of **OFIM: An Optical Flow-Driven Frame Interpolation Mo
 
 OFIM reconstructs **K consecutive missing fused video frames** from the fused and infrared images at two known times. It estimates bidirectional optical flow with OpenCV DIS and refines the flow using infrared features. A pretrained 40,000-step checkpoint is included in `weights/ofim.pt`.
 
+**Where to put your data:** Open [datasets/](datasets/README.md) for the folder layout. The default configuration reads [M3SVD training frames](datasets/M3SVD/train/) and [HDO test frames](datasets/HDO/test/).
+
 ## Installation
 
 Run the commands from the repository root. The tested environment uses Linux, Python 3.10, PyTorch 2.1.0 with CUDA 11.8, and one NVIDIA GPU. Building the Mamba extensions from source requires a compatible CUDA toolkit and C++ compiler.
@@ -15,7 +17,6 @@ python -m pip install "pip<26" "setuptools<81" wheel
 python -m pip install torch==2.1.0 --index-url https://download.pytorch.org/whl/cu118
 python -m pip install numpy==1.26.3 packaging==26.0 ninja==1.13.0
 python -m pip install --no-build-isolation -r requirements.txt
-mkdir -p datasets
 ```
 
 ## Prepare the videos
@@ -23,7 +24,7 @@ mkdir -p datasets
 1. Download [M3SVD](https://github.com/Linfeng-Tang/M3SVD) or [HDO](https://github.com/xiehousheng/HDO) from the dataset authors. Use temporally synchronized, spatially aligned visible and infrared frames. For HDO, use the aligned pairs.
 2. Choose your training and test sequences. Keep the splits disjoint. If you need a validation set, set it aside yourself. OFIM does not reserve any sequences automatically.
 3. **Run a video fusion method such as [VideoFusion](https://github.com/Linfeng-Tang/VideoFusion) on the visible and infrared streams of both splits.** Save the resulting fused frames under `fused/`. OFIM interpolates an existing fused video; it does not generate the initial fusion from raw RGB and IR.
-4. Place the frames in `datasets/` as shown below. Preserve the same sequence names and zero-padded filenames across modalities. Each sequence must be in chronological order with no gaps for simulated interpolation. The example names are placeholders.
+4. Place the frames in the existing [datasets/](datasets/README.md) folders as shown below. Create one subfolder per sequence under each modality. Preserve the same sequence names and zero-padded filenames across modalities. Each sequence must be in chronological order with no gaps for simulated interpolation. The example names are placeholders.
 
 ```text
 datasets/
@@ -94,7 +95,7 @@ With consecutively numbered frames, the endpoints are `0001.png` and `0007.png`.
 python test.py --sequence seq04 --left 0001.png --gap 5 --checkpoint outputs/train/ofim.pt --output outputs/trained
 ```
 
-**Real missing frames.** If intermediate files do not exist, put just `fused_left.png`, `fused_right.png`, `infrared_left.png`, and `infrared_right.png` in `datasets/input/`. Leave `inference.sequence` and `inference.left` as `null`, then run:
+**Real missing frames.** If intermediate files do not exist, put `fused_left.png`, `fused_right.png`, `infrared_left.png`, and `infrared_right.png` in [datasets/input/](datasets/input/). Leave `inference.sequence` and `inference.left` as `null`, then run:
 
 ```bash
 python test.py --input datasets/input --gap 5 --output outputs/gap
