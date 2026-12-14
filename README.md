@@ -1,10 +1,14 @@
-# OFIM
+<h3 align="center">OFIM: An Optical Flow-Driven Frame Interpolation Model for Infrared-Visible Video Fusion</h3>
 
-Official implementation of **OFIM: An Optical Flow-Driven Frame Interpolation Model for Infrared-Visible Video Fusion** (AAAI 2027).
+<p align="center"> Xinyang Deng · Zeyu Wang · Kedi Lyu </p>
 
-OFIM reconstructs **K consecutive missing fused video frames** from the fused and infrared images at two known times. It estimates bidirectional optical flow with OpenCV DIS and refines the flow using infrared features. A pretrained 40,000-step checkpoint is included in `weights/ofim.pt`.
+**## Overview**
 
-**Where to put your data:** Open [datasets/](datasets/README.md) for the folder layout. The default configuration reads [M3SVD training frames](datasets/M3SVD/train/) and [HDO test frames](datasets/HDO/test/).
+OFIM is a an optical flow-driven frame interpolation model for Infrared-visible video fusion. OFIM consists of bidirectional flow candidate construction (BFCC), infrared feature extraction (IFE), and optical flow correction and fused-frame reconstruction (OFF). BFCC derives target-position flows from the bidirectional motion between two known fused frames and propagates their content to construct two candidates, helping preserve the observed fusion appearance. IFE extracts features from the corresponding known infrared frames, providing thermal guidance for flow correction. OFF employs Spatial Mamba to predict corrected sampling flows to the initial flows and blending weights, and uses the corrected flows to reconstruct the missing fused frames. During training, we introduce a self-supervised strategy that regularizes candidate weights with a temporal prior and reconstructs each known frame from the opposite-side candidate, without using fused-frame targets at the missing positions.
+
+<p align="center">
+  <img src="assets/framework.pdf" alt="MTG-Fusion teaser" width="100%">
+</p>
 
 ## Installation
 
