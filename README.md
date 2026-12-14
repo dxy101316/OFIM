@@ -2,13 +2,20 @@
 
 <p align="center"> Xinyang Deng · Zeyu Wang · Kedi Lyu </p>
 
-**Overview**
+## Overview
 
 OFIM is a an optical flow-driven frame interpolation model for Infrared-visible video fusion. OFIM consists of bidirectional flow candidate construction (BFCC), infrared feature extraction (IFE), and optical flow correction and fused-frame reconstruction (OFF). BFCC derives target-position flows from the bidirectional motion between two known fused frames and propagates their content to construct two candidates, helping preserve the observed fusion appearance. IFE extracts features from the corresponding known infrared frames, providing thermal guidance for flow correction. OFF employs Spatial Mamba to predict corrected sampling flows to the initial flows and blending weights, and uses the corrected flows to reconstruct the missing fused frames. During training, we introduce a self-supervised strategy that regularizes candidate weights with a temporal prior and reconstructs each known frame from the opposite-side candidate, without using fused-frame targets at the missing positions.
 
 <p align="center">
   <img src="assets/framework.png" alt="MTG-Fusion teaser" width="100%">
 </p>
+
+## Media
+<div align="center" style="display: flex; justify-content: center; gap: 1%;">
+  <video src="assets/Fusion_Comparison1.mp4" controls style="width: 49%;"></video>
+  <video src="assets/Fusion_Comparison2.mp4" controls style="width: 49%;"></video>
+</div>
+
 
 ## Installation
 
