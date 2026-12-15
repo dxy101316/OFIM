@@ -1,6 +1,9 @@
 <h3 align="center">OFIM: An Optical Flow-Driven Frame Interpolation Model for Infrared-Visible Video Fusion</h3>
 
-<p align="center"> Xinyang Deng · Zeyu Wang · Kedi Lyu </p>
+<p align="center"> Xinyang Deng · Zeyu Wang<sup>*</sup> · Kedi Lyu </p>
+
+<sup>1</sup>College of Computer Science and Engineering, Dalian Minzu University, Dalian 116600, China\\
+<sup>2</sup>College of Computer Science and Technology, Jilin University, Changchun 130012, China\\
 
 ## Overview
 
