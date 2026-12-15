@@ -2,8 +2,9 @@
 
 <p align="center"> Xinyang Deng · Zeyu Wang<sup>*</sup> · Kedi Lyu </p>
 
-<sup>1</sup>College of Computer Science and Engineering, Dalian Minzu University, Dalian 116600, China\\
-<sup>2</sup>College of Computer Science and Technology, Jilin University, Changchun 130012, China\\
+<p align="center"><sup>1</sup>College of Computer Science and Engineering, Dalian Minzu University, Dalian 116600, China</p>
+
+<p align="center"><sup>2</sup>College of Computer Science and Technology, Jilin University, Changchun 130012, China</p>
 
 ## Overview
 
