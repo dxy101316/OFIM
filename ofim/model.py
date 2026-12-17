@@ -4,7 +4,7 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-from ofim.flow import backwarp, flow_sampling_valid_mask
+from ofim.flow import backwarp, expand_tau, flow_sampling_valid_mask
 from ofim.mamba import SpatialMambaFlowHead
 
 
@@ -92,7 +92,7 @@ class OFIM(nn.Module):
         base_flow_t_to_prev, base_flow_t_to_next = _prepare_flow_pair(
             y_prev, base_flow_t_to_prev, base_flow_t_to_next
         )
-        tau_map = _prepare_tau(y_prev, tau)
+        tau_map = expand_tau(y_prev, tau).clamp(0.0, 1.0)
         prior = 1.0 - tau_map
         span = _prepare_temporal_span(y_prev, temporal_span)
         span_map = (span / self.max_temporal_span).clamp(0, 1).view(-1, 1, 1, 1).expand_as(tau_map)
@@ -187,12 +187,11 @@ class OFIM(nn.Module):
         motion_output = (
             base_anchor + repair_gate * (corrected_anchor - base_anchor)
         ).clamp(0.0, 1.0)
-        motion = static_mask * time_average + repair_support * motion_output
         valid = base_valid & flow_sampling_valid_mask(flow_t_to_prev) & flow_sampling_valid_mask(flow_t_to_next)
         displacement = torch.maximum(_norm(flow_t_to_prev), _norm(flow_t_to_next))
         aligned = (candidate_prev - candidate_next).abs()
         weight = _static_weight(static_mask, valid, raw_difference, aligned, displacement, **self.blend)
-        return weight * time_average + (1 - weight) * motion
+        return weight * time_average + (1 - weight) * motion_output
 
 
 def _norm(flow):
@@ -258,36 +257,8 @@ def _static_mask(support: Tensor, erode_radius: int) -> Tensor:
     return support
 
 
-def _prepare_tau(reference: Tensor, tau: Tensor) -> Tensor:
-    tau = tau.to(device=reference.device, dtype=reference.dtype)
-    if tau.ndim == 0:
-        tau = tau.view(1, 1, 1, 1)
-    elif tau.ndim == 1:
-        tau = tau.view(-1, 1, 1, 1)
-    elif tau.ndim == 2:
-        tau = tau.view(tau.shape[0], tau.shape[1], 1, 1)
-    elif tau.ndim != 4:
-        raise ValueError("tau must be scalar, [B], [B,1], or [B,1,H,W]")
-    tau = tau.expand(-1, 1, reference.shape[-2], reference.shape[-1])
-    if tau.shape[0] == 1 and reference.shape[0] > 1:
-        tau = tau.expand(reference.shape[0], -1, -1, -1)
-    expected = (
-        reference.shape[0],
-        1,
-        reference.shape[-2],
-        reference.shape[-1],
-    )
-    if tuple(tau.shape) != expected:
-        raise ValueError("tau does not match the batch shape")
-    return tau.clamp(0.0, 1.0)
-
-
-def _prepare_temporal_span(
-    reference: Tensor, temporal_span: Tensor
-) -> Tensor:
-    span = temporal_span.to(
-        device=reference.device, dtype=reference.dtype
-    ).reshape(-1)
+def _prepare_temporal_span(reference: Tensor, temporal_span: Tensor) -> Tensor:
+    span = temporal_span.to(reference).reshape(-1)
     if span.numel() == 1 and reference.shape[0] > 1:
         span = span.expand(reference.shape[0])
     if span.numel() != reference.shape[0] or bool((span <= 0.0).any()):
@@ -300,18 +271,10 @@ def _prepare_flow_pair(
     first: Tensor,
     second: Tensor,
 ) -> tuple[Tensor, Tensor]:
-    expected = (
-        reference.shape[0],
-        2,
-        reference.shape[-2],
-        reference.shape[-1],
-    )
+    expected = (reference.shape[0], 2, *reference.shape[-2:])
     if tuple(first.shape) != expected or tuple(second.shape) != expected:
         raise ValueError(f"target flows must have shape {expected}")
-    return (
-        first.to(device=reference.device, dtype=reference.dtype),
-        second.to(device=reference.device, dtype=reference.dtype),
-    )
+    return first.to(reference), second.to(reference)
 
 
 def _validate_inputs(

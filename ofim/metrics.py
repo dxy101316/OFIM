@@ -146,8 +146,14 @@ def stable_qy(a, b, pred):
     return score.mean((1,2,3))
 
 
-def chen_blum_qcb(source_a: torch.Tensor, source_b: torch.Tensor, fused: torch.Tensor) -> torch.Tensor:
-    source_a, source_b, fused = _coerce_metric_inputs(source_a, source_b, fused, min_size=31)
+def chen_blum_qcb(source_a: Tensor, source_b: Tensor, fused: Tensor) -> Tensor:
+    if not all(torch.is_tensor(x) for x in (source_a, source_b, fused)):
+        raise ValueError("QCB requires tensor inputs")
+    if fused.ndim != 4 or fused.shape[1] != 1 or not source_a.shape == source_b.shape == fused.shape:
+        raise ValueError("QCB requires matching single-channel BCHW tensors")
+    if min(fused.shape[-2:]) < 31:
+        raise ValueError("QCB requires images at least 31x31")
+    source_a, source_b, fused = source_a.double(), source_b.double(), fused.double()
     height, width = source_a.shape[-2:]
     fy = 2.0 * torch.fft.fftshift(torch.fft.fftfreq(height, device=fused.device, dtype=fused.dtype))
     fx = 2.0 * torch.fft.fftshift(torch.fft.fftfreq(width, device=fused.device, dtype=fused.dtype))
@@ -175,32 +181,8 @@ def chen_blum_qcb(source_a: torch.Tensor, source_b: torch.Tensor, fused: torch.T
 
 
 def _visible_luma(visible: torch.Tensor) -> torch.Tensor:
-    if visible.shape[1] == 1:
-        return visible
-    red, green, blue = visible[:, 0:1], visible[:, 1:2], visible[:, 2:3]
+    red, green, blue = visible.split(1, dim=1)
     return torch.round(0.299 * red + 0.587 * green + 0.114 * blue)
-
-
-def _as_single_channel(image: torch.Tensor) -> torch.Tensor:
-    if not torch.is_tensor(image) or image.ndim != 4 or image.shape[1] != 1:
-        raise ValueError("image must be a single-channel BCHW tensor")
-    return image.to(dtype=torch.float64)
-
-
-def _coerce_metric_inputs(
-    source_a: torch.Tensor,
-    source_b: torch.Tensor,
-    fused: torch.Tensor,
-    *,
-    min_size: int,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    values = tuple(_as_single_channel(value) for value in (source_a, source_b, fused))
-    shape = values[0].shape
-    if any(value.shape != shape for value in values[1:]):
-        raise ValueError("source and fused images must have identical BCHW shapes")
-    if shape[-2] < min_size or shape[-1] < min_size:
-        raise ValueError(f"metric requires images at least {min_size}x{min_size}")
-    return values
 
 
 def _normalize_chen_blum(image: torch.Tensor) -> torch.Tensor:

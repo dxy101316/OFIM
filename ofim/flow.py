@@ -62,7 +62,11 @@ def endpoint_flows_to_target_backward(
     if iterations < 0:
         raise ValueError("iterations must be non-negative")
 
-    tau_map = _tau_map(flow_left_to_right, tau)
+    if torch.is_tensor(tau) and tau.ndim in (2, 4) and tau.shape[0] != flow_left_to_right.shape[0]:
+        raise ValueError("tau does not match the flow batch shape")
+    tau_map = expand_tau(flow_left_to_right, tau)
+    if torch.any((tau_map < 0.0) | (tau_map > 1.0)):
+        raise ValueError("tau must lie in [0, 1]")
     one_minus_tau = 1.0 - tau_map
     target_to_left = -tau_map * flow_left_to_right
     target_to_right = -one_minus_tau * flow_right_to_left
@@ -94,25 +98,13 @@ def _validate_endpoint_flows(flow_left_to_right: Tensor, flow_right_to_left: Ten
         raise ValueError("endpoint flows must have the same dtype")
 
 
-def _tau_map(reference: Tensor, tau: Tensor | float) -> Tensor:
+def expand_tau(reference: Tensor, tau: Tensor | float) -> Tensor:
     value = torch.as_tensor(tau, device=reference.device, dtype=reference.dtype)
-    batch = reference.shape[0]
-    if value.ndim == 0:
-        value = value.repeat(batch)
-    if value.ndim == 1:
-        if value.numel() == 1 and batch != 1:
-            value = value.expand(batch)
-        if value.numel() != batch:
-            raise ValueError(f"tau must contain one value per batch item, got {value.numel()} for batch {batch}")
-        value = value.view(batch, 1, 1, 1)
-    elif value.ndim == 2 and value.shape == (batch, 1):
-        value = value.view(batch, 1, 1, 1)
-    elif value.ndim == 4 and value.shape[0] == batch and value.shape[1] == 1:
-        pass
-    else:
+    if value.ndim <= 1 or (value.ndim == 2 and value.shape[1] == 1):
+        value = value.reshape(-1, 1, 1, 1)
+    if value.ndim != 4 or value.shape[1] != 1:
         raise ValueError("tau must be scalar, [B], [B,1], or [B,1,H,W]")
-    if value.shape[-2:] != reference.shape[-2:]:
-        value = value.expand(batch, 1, reference.shape[-2], reference.shape[-1])
-    if torch.any((value < 0.0) | (value > 1.0)):
-        raise ValueError("tau must lie in [0, 1]")
-    return value
+    batch, _, height, width = reference.shape
+    if value.shape[0] not in (1, batch):
+        raise ValueError("tau does not match the batch shape")
+    return value.expand(batch, 1, height, width)
