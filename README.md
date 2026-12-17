@@ -8,8 +8,7 @@
 
 <p align="center">
   <a href="manuscript/Main%20Paper.pdf">Paper</a> ·
-  <a href="manuscript/Supplementary%20Material.pdf">Supplementary Material</a> ·
-  <a href="weights/ofim.pt">40K weights</a>
+  <a href="manuscript/Supplementary%20Material.pdf">Supplementary Material</a>
 </p>
 
 ## Overview
