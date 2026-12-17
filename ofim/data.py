@@ -14,7 +14,14 @@ def frame_names(folder):
                   if p.is_file() and p.suffix.lower() in {".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff"})
 
 
-def interval_paths(settings):
+def modality_dir(root, kind, sources):
+    source = (sources or {}).get(root.parent.name)
+    if kind == "fused" or not source:
+        return root / kind
+    return ROOT / source / root.name / f"{kind}_Enhance"
+
+
+def interval_paths(settings, sources):
     root = ROOT / settings["input"]
     sequence, left, gap = settings["sequence"], settings["left"], settings["gap"]
     if not isinstance(gap, int) or gap < 1:
@@ -25,11 +32,13 @@ def interval_paths(settings):
     if not (root / "fused").is_dir():
         raise FileNotFoundError(f"Expected {root}/fused/<sequence> or four endpoint images in {root}")
     if sequence is None:
-        choices = [p.name for p in (root / "fused").iterdir() if p.is_dir()]
-        if len(choices) != 1:
-            raise ValueError("Set inference.sequence or pass --sequence to choose a test video.")
+        choices = sorted(p.name for p in (root / "fused").iterdir() if p.is_dir())
+        if not choices:
+            raise ValueError(f"No test videos under {root}/fused")
         sequence = choices[0]
     sequence = str(sequence)
+    if sequence in ("", ".", "..") or Path(sequence).name != sequence:
+        raise ValueError("Sequence must be a single directory name")
     folder = root / "fused" / sequence
     names = frame_names(folder)
     if left is not None and left not in names:
@@ -38,9 +47,19 @@ def interval_paths(settings):
     end = start + gap + 1
     if end >= len(names):
         raise ValueError(f"Need {gap + 2} consecutive frames starting at {left or 'the first frame'}")
-    paths = [root / kind / sequence / names[i] for kind in ("fused", "infrared") for i in (start, end)]
+    paths = [modality_dir(root, kind, sources) / sequence / names[i]
+             for kind in ("fused", "infrared") for i in (start, end)]
     targets = [Path(sequence) / name for name in names[start + 1:end]]
     return paths, targets
+
+
+def prediction_paths(settings, endpoints, targets):
+    if settings["output"] or targets is None:
+        folder = ROOT / (settings["output"] or "results/input")
+        return [folder / f"{i:04d}.png" for i in range(1, settings["gap"] + 1)]
+    folder = ROOT / "results" / Path(settings["input"]).parent.name
+    prefix = f"{targets[0].parent.name}_K{settings['gap']}_{endpoints[0].stem}"
+    return [folder / f"{prefix}_{target.stem}.png" for target in targets]
 
 
 def read_image(path, crop=None, mode="L"):
@@ -67,8 +86,8 @@ def dis_pair(left, right, parameters):
 
 
 class TrainingPairs(Dataset):
-    def __init__(self, root, sequences, rows, crop, dis):
-        self.root = root
+    def __init__(self, root, sequences, rows, crop, dis, sources):
+        self.folders = (root / "fused", modality_dir(root, "infrared", sources))
         self.sequences = sequences
         self.rows = rows
         self.crop = crop
@@ -80,8 +99,8 @@ class TrainingPairs(Dataset):
     def __getitem__(self, index):
         seq, left, right, gap, position = map(int, self.rows[index])
         name, frames = self.sequences[seq]
-        images = [read_image(self.root / folder / name / frames[i], self.crop)
-                  for folder in ("fused", "infrared") for i in (left, right)]
+        images = [read_image(folder / name / frames[i], self.crop)
+                  for folder in self.folders for i in (left, right)]
         forward, backward = dis_pair(*images[:2], self.dis)
         y0, y1, ir0, ir1 = torch.from_numpy(np.stack(images)).unsqueeze(1).float().div_(255)
         return dict(y_prev=y0, y_next=y1, ir_prev=ir0, ir_next=ir1,

@@ -34,25 +34,23 @@ def batch_metrics(
     psnr_epsilon: float,
 ) -> dict[str, list[float]]:
     error = prediction - target
-    mse = error.square().flatten(start_dim=1).mean(dim=1)
+    squared = error.square()
+    mse = squared.flatten(start_dim=1).mean(dim=1)
     psnr = -10.0 * torch.log10(mse + psnr_epsilon)
     expanded = motion.expand_as(error)
     denominator = expanded.flatten(start_dim=1).sum(dim=1).clamp_min(1)
-    dynamic_mae = (
-        error.abs() * expanded.to(dtype=error.dtype)
-    ).flatten(start_dim=1).sum(dim=1) / denominator
-    dynamic_mse = (
-        error.square() * expanded.to(dtype=error.dtype)
-    ).flatten(start_dim=1).sum(dim=1) / denominator
+    weight = expanded.to(dtype=error.dtype)
+    dynamic_mae = (error.abs() * weight).flatten(start_dim=1).sum(dim=1) / denominator
+    dynamic_mse = (squared * weight).flatten(start_dim=1).sum(dim=1) / denominator
     dynamic_psnr = -10.0 * torch.log10(dynamic_mse + psnr_epsilon)
     return {
-        "PSNR": [float(value) for value in psnr.cpu().tolist()],
+        "PSNR": psnr.tolist(),
         "SSIM": [
             stable_ssim(prediction[index : index + 1], target[index : index + 1])
             for index in range(prediction.shape[0])
         ],
-        "D-PSNR": [float(value) for value in dynamic_psnr.cpu().tolist()],
-        "D-MAE": [float(value) for value in dynamic_mae.cpu().tolist()],
+        "D-PSNR": dynamic_psnr.tolist(),
+        "D-MAE": dynamic_mae.tolist(),
     }
 
 
@@ -150,10 +148,6 @@ def stable_qy(a, b, pred):
 
 def chen_blum_qcb(source_a: torch.Tensor, source_b: torch.Tensor, fused: torch.Tensor) -> torch.Tensor:
     source_a, source_b, fused = _coerce_metric_inputs(source_a, source_b, fused, min_size=31)
-    source_a = _normalize_chen_blum(source_a)
-    source_b = _normalize_chen_blum(source_b)
-    fused = _normalize_chen_blum(fused)
-
     height, width = source_a.shape[-2:]
     fy = 2.0 * torch.fft.fftshift(torch.fft.fftfreq(height, device=fused.device, dtype=fused.dtype))
     fx = 2.0 * torch.fft.fftshift(torch.fft.fftfreq(width, device=fused.device, dtype=fused.dtype))
@@ -161,22 +155,19 @@ def chen_blum_qcb(source_a: torch.Tensor, source_b: torch.Tensor, fused: torch.T
     radius = torch.sqrt(((width / 30.0) * grid_x).square() + ((height / 30.0) * grid_y).square())
     sensitivity = torch.exp(-((radius / 15.3870) ** 2)) - 0.7622 * torch.exp(-((radius / 1.3456) ** 2))
 
-    filtered_a = _frequency_filter(source_a, sensitivity)
-    filtered_b = _frequency_filter(source_b, sensitivity)
-    filtered_f = _frequency_filter(fused, sensitivity)
-    contrast_a = _chen_blum_contrast(filtered_a)
-    contrast_b = _chen_blum_contrast(filtered_b)
-    contrast_f = _chen_blum_contrast(filtered_f)
-    perceived_a = contrast_a.pow(3.0) / (contrast_a.pow(2.0) + 1e-4)
-    perceived_b = contrast_b.pow(3.0) / (contrast_b.pow(2.0) + 1e-4)
-    perceived_f = contrast_f.pow(3.0) / (contrast_f.pow(2.0) + 1e-4)
+    def perceived(image):
+        filtered = _frequency_filter(_normalize_chen_blum(image), sensitivity)
+        contrast = _chen_blum_contrast(filtered)
+        return contrast.pow(3.0) / (contrast.pow(2.0) + 1e-4)
 
+    perceived_a, perceived_b, perceived_f = map(perceived, (source_a, source_b, fused))
     quality_af = _symmetric_ratio(perceived_a, perceived_f)
     quality_bf = _symmetric_ratio(perceived_b, perceived_f)
-    saliency_denominator = perceived_a.square() + perceived_b.square()
+    power_a = perceived_a.square()
+    saliency_denominator = power_a + perceived_b.square()
     saliency_a = torch.where(
         saliency_denominator > 1e-12,
-        perceived_a.square() / saliency_denominator.clamp_min(1e-12),
+        power_a / saliency_denominator.clamp_min(1e-12),
         torch.full_like(saliency_denominator, 0.5),
     )
     quality = saliency_a * quality_af + (1.0 - saliency_a) * quality_bf

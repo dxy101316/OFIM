@@ -3,6 +3,10 @@
 !/datasets/**/.gitkeep
 !/datasets/README.md
 /outputs/
+/results/
+/input/
+/reference/
+/sources/
 __pycache__/
 *.py[cod]
 .venv/

@@ -6,19 +6,25 @@
 
 <p align="center"><sup>2</sup>College of Computer Science and Technology, Jilin University, Changchun 130012, China</p>
 
+<p align="center">
+  <a href="manuscript/Main%20Paper.pdf">Paper</a> ·
+  <a href="manuscript/Supplementary%20Material.pdf">Supplementary Material</a> ·
+  <a href="weights/ofim.pt">40K weights</a>
+</p>
+
 ## Overview
 
 <p align="justify">
-OFIM is a an optical flow-driven frame interpolation model for Infrared-visible video fusion. OFIM consists of bidirectional flow candidate construction (BFCC), infrared feature extraction (IFE), and optical flow correction and fused-frame reconstruction (OFF). BFCC derives target-position flows from the bidirectional motion between two known fused frames and propagates their content to construct two candidates, helping preserve the observed fusion appearance. IFE extracts features from the corresponding known infrared frames, providing thermal guidance for flow correction. OFF employs Spatial Mamba to predict corrected sampling flows to the initial flows and blending weights, and uses the corrected flows to reconstruct the missing fused frames. During training, we introduce a self-supervised strategy that regularizes candidate weights with a temporal prior and reconstructs each known frame from the opposite-side candidate, without using fused-frame targets at the missing positions.
+OFIM interpolates missing frames in an infrared-visible video that has already been fused by a third-party method. Bidirectional flow candidate construction (BFCC) warps the two known fused frames toward each missing position. Infrared feature extraction (IFE) provides thermal guidance from the matching infrared frames. Optical flow correction and fused-frame reconstruction (OFF) uses Spatial Mamba to predict residual flow corrections and blending weights. Training is self-supervised: a temporal prior regularizes the blending weights, and each known frame is reconstructed from the opposite candidate. Missing fused frames are not training targets.
 </p>
 
 <p align="center">
-  <img src="assets/framework.png" alt="MTG-Fusion teaser" width="100%">
+  <img src="https://raw.githubusercontent.com/dxy101316/OFIM/main/assets/framework.png" alt="OFIM framework" width="100%">
 </p>
 
 ## Media
 
- ![Fusion Comparison 1](assets/Fusion_Comparison1.gif)  ![Fusion Comparison 2](assets/Fusion_Comparison2.gif) 
+ ![Fusion Comparison 1](https://raw.githubusercontent.com/dxy101316/OFIM/main/assets/Fusion_Comparison1.gif)  ![Fusion Comparison 2](https://raw.githubusercontent.com/dxy101316/OFIM/main/assets/Fusion_Comparison2.gif)
 
 
 ## Installation
@@ -36,130 +42,127 @@ python -m pip install numpy==1.26.3 packaging==26.0 ninja==1.13.0
 python -m pip install --no-build-isolation -r requirements.txt
 ```
 
-## Prepare the videos
+## Prepare your dataset
 
-<div align="justify">
+You can use [M3SVD](https://github.com/Linfeng-Tang/M3SVD), [aligned HDO pairs](https://github.com/xiehousheng/HDO), or your own synchronized, spatially aligned visible and infrared videos. The example below uses a custom dataset named `MyData`. Run all commands from the OFIM repository root.
 
-1. Download [M3SVD](https://github.com/Linfeng-Tang/M3SVD) or [HDO](https://github.com/xiehousheng/HDO) from the dataset authors. Use temporally synchronized, spatially aligned visible and infrared frames. For HDO, use the aligned pairs.
-2. Choose your training and test sequences. Keep the splits disjoint. If you need a validation set, set it aside yourself. OFIM does not reserve any sequences automatically.
-3. **Run a video fusion method such as [VideoFusion](https://github.com/Linfeng-Tang/VideoFusion) on the visible and infrared streams of both splits.** Save the resulting fused frames under `fused/`. OFIM interpolates an existing fused video; it does not generate the initial fusion from raw RGB and IR.
-4. Place the frames in the existing [datasets/](datasets/README.md) folders as shown below. Create one subfolder per sequence under each modality. Preserve the same sequence names and zero-padded filenames across modalities. Each sequence must be in chronological order with no gaps for simulated interpolation. The example names are placeholders.
+**Fused frames alone are not enough.** Keep the original infrared (IR) and visible frames. OFIM needs IR at both endpoints, and the eight metrics need all three streams at each target time.
 
-</div>
+Choose where to keep the source frames. The default layout below stores them outside the repository. If you already have `infrared/` and `visible/` next to `fused/`, use the [split-local layout](datasets/README.md#split-local-layout). Both layouts use the same model and commands.
+
+1. Export the visible and IR videos as matching 8-bit image sequences. Split by sequence before training. Use different sequences for training and testing; OFIM does not create a validation split. Skip `train/` if you only use the bundled weights.
+2. Run a third-party fusion method, e.g. [VideoFusion](https://github.com/Linfeng-Tang/VideoFusion), following its own installation and inference instructions. Fuse each sequence separately. Export one fused image per input pair, at the same resolution, with the same filename. Do not pass video files to OFIM.
+3. Put the resulting sequence folders in `datasets/MyData/<split>/fused/`. If the fusion tool adds a method folder, copy the **sequence folders inside it**, not the method folder itself.
+4. For evaluation, keep the test sequence complete. OFIM simulates a gap **after fusion** by reading only the two endpoints for prediction. Do not delete the intermediate reference files. For real gaps, see [Missing frames without references](#missing-frames-without-references).
+
+External-source layout: keep only fused frames in the project. In this example, `OFIM/` and `sources/` are next to each other:
 
 ```text
-datasets/
-├── M3SVD/
-│   ├── train/
-│   │   ├── fused/
-│   │   │   └── seq01/0001.png, 0002.png, ...
-│   │   └── infrared/
-│   │       └── seq01/0001.png, 0002.png, ...
-│   └── test/
-│       ├── fused/seq02/
-│       ├── infrared/seq02/
-│       └── visible/seq02/
-└── HDO/
-    ├── train/
-    │   ├── fused/seq03/
-    │   └── infrared/seq03/
-    └── test/
-        ├── fused/seq04/
-        ├── infrared/seq04/
-        └── visible/seq04/
+OFIM/
+  config.yaml
+  weights/ofim.pt
+  datasets/MyData/
+    train/fused/scene01/                    0001.png ... 0035.png
+    test/fused/scene02/                     0001.png ... 0007.png
+sources/MyData/
+  train/infrared_Enhance/scene01/            0001.png ... 0035.png
+  train/visible_Enhance/scene01/             0001.png ... 0035.png
+  test/infrared_Enhance/scene02/             0001.png ... 0007.png
+  test/visible_Enhance/scene02/              0001.png ... 0007.png
 ```
 
-<div align="justify">
-
-Only prepare the splits you use. The example trains on M3SVD and evaluates on HDO; it does not require an HDO training split. Training reads fused and infrared endpoints only. The visible frames are required for fusion metrics, not for OFIM inference. When evaluating complete videos, gaps are simulated **after** fusion.
-
-</div>
+Use the exact folder names above, including capitalization. Match sequence names, frame names **and extensions** across streams. Files are sorted lexicographically, so use zero-padded names. PNG is recommended; BMP, JPG/JPEG and TIF/TIFF are also supported. See [datasets/README.md](datasets/README.md) for the input requirements of each step.
 
 ## Configure OFIM
 
-<div align="justify">
+Edit the following fields **in the existing [config.yaml](config.yaml)**. Merge them into their sections; keep all other settings. Do not replace the entire file with this excerpt. The key under `sources` must match the dataset directory name exactly (`MyData` here). It points to the external folder **above** `train/` and `test/`, not to a modality. Paths can be absolute or relative to the repository root.
 
-Edit [config.yaml](config.yaml). Relative paths are resolved from the project root. To change datasets, edit `train.root` and/or `inference.input`. Each path points to a split, not to an individual modality.
+```yaml
+sources:
+  MyData: ../sources/MyData
 
-</div>
+train:
+  root: datasets/MyData/train
+  output: outputs/train
 
-| Key | Default | Purpose |
+inference:
+  input: datasets/MyData/test
+  sequence: "scene02"
+  left: "0001.png"
+  gap: 5
+  checkpoint: weights/ofim.pt
+  output: null
+  crop: null
+
+metrics:
+  reference: null
+```
+
+For another dataset, replace `MyData` in the source key and paths and set the sequence and left filename to your own. Quote numeric sequence names. For the split-local layout, set `sources: {}` or remove just that dataset's entry. For example, set `M3SVD: null` under `sources` to use local M3SVD frames while keeping HDO external.
+
+All scripts accept `--config path/to/config.yaml`. Command-line options override the YAML for that invocation only.
+
+## Interpolate and evaluate
+
+**No training is needed** to use the bundled 40K checkpoint. With the configuration above, run:
+
+```bash
+python test.py
+python metrics.py
+```
+
+Each call processes **one interval**, not the entire test set. For `gap: 5`, OFIM uses the fused and IR frames at `0001.png` and `0007.png` to predict `0002.png` through `0006.png`. The right endpoint is the file `gap + 1` positions after the left one. Repeat for each interval you want to evaluate.
+
+With automatic output (`inference.output: null`), the predictions are `results/MyData/scene02_K5_0001_0002.png` through `scene02_K5_0001_0006.png`. Scores go to `results/MyData/scene02_K5_0001_0002_metrics.csv`. With an explicit output folder such as `results/MyData/K5`, the files are `0001.png` through `0005.png` and `metrics.csv` in that folder.
+
+The CSV has one row per prediction and a final `mean` row for this interval. The script also prints the means. Metrics use the luminance predictions, not the optional previews in `color/` with interpolated endpoint chroma.
+
+| Group | CSV columns | References at each missing position |
 | --- | --- | --- |
-| `train.root` | `datasets/M3SVD/train` | Training split with `fused/` and `infrared/` |
-| `train.output` | `outputs/train` | Checkpoints and final model |
-| `train.steps`, `train.batch_size`, `train.crop` | `40000`, `10`, `256` | Updates, batch size, square center crop |
-| `train.gap_weights` | `{1: 0.55, 3: 0.30, 5: 0.10, 10: 0.05}` | Probabilities of the four training gap lengths |
-| `inference.input` | `datasets/HDO/test` | Test split or directory with four endpoint images |
-| `inference.sequence` | `null` | Sequence folder name. Set it when the split contains multiple sequences. Quote numeric names. |
-| `inference.left` | `null` | Left boundary filename, e.g. `"0001.png"`. Defaults to the first frame. |
-| `inference.gap` | `5` | Number of frames to interpolate |
-| `inference.checkpoint` | `weights/ofim.pt` | Use `outputs/train/ofim.pt` for your trained model |
-| `inference.output` | `outputs/predictions` | New or empty directory for one interval |
-| `inference.crop` | `null` | Full resolution by default. Set to `256` for a 256 x 256 center crop. |
-| `metrics.reference` | `null` | Use the test split for reference frames; override only if stored separately |
+| Reconstruction | PSNR ↑, SSIM ↑, D-PSNR ↑, D-MAE ↓ | Original fused frame. The dynamic mask is derived from the two fused endpoints. |
+| Fusion quality | VIF ↑, Qabf ↑, QY ↑, QCB ↑ | Aligned infrared and visible frames |
 
-## Train
+`Qabf`, `QY` and `QCB` denote $Q^{AB/F}$, $Q_Y$ and $Q_{CB}$. Lower D-MAE is better; higher is better for the other seven metrics. All eight scores require matching image dimensions of at least 41 × 41 pixels after cropping.
+
+To change the interval or crop, pass **the same** `--input`, `--sequence`, `--left`, `--gap`, `--crop` and `--output` settings to both commands. For example, to test K=3 with a 256 × 256 center crop:
+
+```bash
+python test.py --gap 3 --crop 256 --output results/MyData/K3
+python metrics.py --gap 3 --crop 256 --output results/MyData/K3
+```
+
+Choose a new or empty output folder for each run: inference refuses to overwrite predictions. Without `--crop`, the default `crop: null` uses full resolution.
+
+## Train on your own data
+
+With the default 40K configuration, use images of at least 256 × 256 pixels and at least one training sequence of 34 or more frames. Each configured gap K requires a sequence of at least `3 * (K + 1) + 1` frames. For shorter sequences, remove unsupported gaps from `train.gap_weights` and make the remaining positive weights sum to 1. For smaller images, reduce `train.crop`.
 
 ```bash
 python train.py
 ```
 
-<div align="justify">
+Training samples all eligible paired sequences under `train.root`. The defaults are 40,000 updates, batch size 10, and K=1/3/5/10 sampled at 55/30/10/5%. The optional `python split.py` exports the sampled intervals to `<train.output>/intervals.tsv`; training generates them automatically.
 
-Every paired sequence in `train.root` is eligible for sampling. For gap K, a sequence needs at least `3 * (K + 1) + 1` frames. The defaults require at least one sequence of 34 frames and images at least 256 x 256. Training uses AdamW and the two self-supervised losses in `loss`. No intermediate fused image is used as a training target.
-
-The final model is saved to `outputs/train/ofim.pt`. To resume from `outputs/train/last.pt`, use `python train.py --resume` with the same configuration and data. The optional `python split.py` exports the sampled intervals as a TSV file; training generates them automatically.
-
-</div>
-
-## Interpolate one interval
-
-<div align="justify">
-
-**Complete test sequence.** For the example HDO sequence above, run:
-
-</div>
+- `outputs/train/last.pt` stores the training state. Resume with `python train.py --resume` using the same configuration and data. For a new run, change `train.output`.
+- `outputs/train/ofim.pt` is the final model. Training does not replace `weights/ofim.pt`. To evaluate your model on the same test interval, run:
 
 ```bash
-python test.py --sequence seq04 --left 0001.png --gap 5
+python test.py --checkpoint outputs/train/ofim.pt --output results/MyData/trained
+python metrics.py --output results/MyData/trained
 ```
 
-<div align="justify">
+For a quick pipeline check, temporarily set `train.steps: 3` and `train.output: outputs/smoke` in the existing `train` section. Run `python train.py` and use `outputs/smoke/ofim.pt` instead of `outputs/train/ofim.pt`. Restore the original settings before full training.
 
-With consecutively numbered frames, the endpoints are `0001.png` and `0007.png`. OFIM reads only their fused and infrared images and predicts frames `0002.png` through `0006.png`. Output names are relative to the gap: `0001.png` corresponds to the first prediction. The output directory holds luminance predictions; `color/` holds RGB previews with interpolated endpoint chroma.
+## Missing frames without references
 
-**Your trained weights.** Use a different output directory to avoid overwriting existing predictions:
-
-</div>
+If the intermediate frames are genuinely missing, place four endpoint files in an `input/` folder: `fused_left.png`, `fused_right.png`, `infrared_left.png` and `infrared_right.png`. Set `inference.sequence` and `inference.left` to `null`, then run:
 
 ```bash
-python test.py --sequence seq04 --left 0001.png --gap 5 --checkpoint outputs/train/ofim.pt --output outputs/trained
+python test.py --input input --gap 5 --output results/gap
 ```
 
-<div align="justify">
-
-**Real missing frames.** If intermediate files do not exist, put `fused_left.png`, `fused_right.png`, `infrared_left.png`, and `infrared_right.png` in [datasets/input/](datasets/input/). Leave `inference.sequence` and `inference.left` as `null`, then run:
-
-</div>
+Inference does not need intermediate frames. **You cannot compute all eight metrics without the corresponding references.** If you have them separately, put the five target frames in each of `reference/fused/`, `reference/infrared/` and `reference/visible/`, numbered `0001.png` through `0005.png` in temporal order, without a sequence subfolder. Then run:
 
 ```bash
-python test.py --input datasets/input --gap 5 --output outputs/gap
+python metrics.py --input input --gap 5 --output results/gap --reference reference
 ```
-
-## Evaluate
-
-<p align="justify">
-For a simulated gap, use the same input, sequence, left frame, gap, crop and output directory as inference. The script compares each prediction to its corresponding target, not to the endpoint with the same filename.
-</p>
-
-```bash
-python metrics.py --sequence seq04 --left 0001.png --gap 5
-```
-
-<div align="justify">
-
-The script writes per-frame scores and their mean to `metrics.csv` inside the prediction directory. Reconstruction metrics are PSNR, SSIM, D-PSNR and D-MAE. Fusion metrics are VIF, $Q^{AB/F}$, $Q_Y$ and $Q_{CB}$. D-MAE is lower-is-better; the other seven metrics are higher-is-better. Evaluation requires reference frames for all three modalities.
-
-All scripts accept `--config path/to/config.yaml`. Command-line options override the corresponding YAML values for that run.
-
-</div>

@@ -46,7 +46,6 @@ class OFIM(nn.Module):
             raise ValueError("blend_prior_epsilon must lie in (0, 0.5)")
 
         self.blend_prior_epsilon = float(blend_prior_epsilon)
-        self.fused_channels = 1
         self.max_temporal_span = float(max_temporal_span)
         self.flow_corr_short_px = float(flow_corr_short_px)
         self.flow_corr_long_px = float(flow_corr_long_px)
@@ -62,7 +61,7 @@ class OFIM(nn.Module):
             nn.GroupNorm(_num_groups(feature_guidance_channels), feature_guidance_channels),
             nn.SiLU(inplace=True),
         )
-        evidence_channels = self.fused_channels * 2 + 6
+        evidence_channels = 8
         self.span_base_evidence_proj = nn.Conv2d(5, evidence_channels, 1)
         nn.init.zeros_(self.span_base_evidence_proj.weight)
         nn.init.zeros_(self.span_base_evidence_proj.bias)
@@ -89,19 +88,17 @@ class OFIM(nn.Module):
         base_flow_t_to_next: Tensor,
         ir_features: tuple[Tensor, Tensor] | None = None,
     ) -> dict[str, Tensor] | Tensor:
-        _validate_inputs(y_prev, y_next, ir_prev, ir_next, self.fused_channels)
+        _validate_inputs(y_prev, y_next, ir_prev, ir_next)
         base_flow_t_to_prev, base_flow_t_to_next = _prepare_flow_pair(
-            y_prev, base_flow_t_to_prev, base_flow_t_to_next, "target"
+            y_prev, base_flow_t_to_prev, base_flow_t_to_next
         )
         tau_map = _prepare_tau(y_prev, tau)
+        prior = 1.0 - tau_map
         span = _prepare_temporal_span(y_prev, temporal_span)
-        condition = _temporal_condition(
-            tau_map[:, 0, 0, 0],
-            span,
-            height=y_prev.shape[-2],
-            width=y_prev.shape[-1],
-            max_span=self.max_temporal_span,
-        )
+        span_map = (span / self.max_temporal_span).clamp(0, 1).view(-1, 1, 1, 1).expand_as(tau_map)
+        time = tau_map[:, :, :1, :1].expand_as(tau_map)
+        remaining = prior[:, :, :1, :1].expand_as(tau_map)
+        condition = torch.cat((time, remaining, span_map, time * span_map, remaining * span_map), dim=1)
 
         base_candidate_prev = backwarp(
             y_prev, base_flow_t_to_prev, align_corners=self.align_corners, mode="bicubic"
@@ -109,14 +106,11 @@ class OFIM(nn.Module):
         base_candidate_next = backwarp(
             y_next, base_flow_t_to_next, align_corners=self.align_corners, mode="bicubic"
         )
-        static_mask = _static_mask(
-            y_prev,
-            y_next,
-            base_flow_t_to_prev,
-            base_flow_t_to_next,
-            max_difference=self.train_threshold if self.training else self.inference_threshold,
-            erode_radius=self.static_erode_radius,
-        )
+        raw_difference = (y_next - y_prev).abs()
+        base_valid = flow_sampling_valid_mask(base_flow_t_to_prev) & flow_sampling_valid_mask(base_flow_t_to_next)
+        threshold = self.train_threshold if self.training else self.inference_threshold
+        static_mask = _static_mask((raw_difference <= threshold) & base_valid, self.static_erode_radius)
+        static_mask = static_mask.to(dtype=y_prev.dtype)
         repair_support = 1.0 - static_mask
         if ir_features is None:
             ir_features = self.ir_stem(ir_prev), self.ir_stem(ir_next)
@@ -145,7 +139,7 @@ class OFIM(nn.Module):
                 base_flow_t_to_prev,
                 base_flow_t_to_next,
                 tau_map,
-                1.0 - tau_map,
+                prior,
             ),
             dim=1,
         )
@@ -159,7 +153,7 @@ class OFIM(nn.Module):
             short_px=self.flow_corr_short_px,
             long_px=self.flow_corr_long_px,
             max_span=self.max_temporal_span,
-        ).to(device=y_prev.device, dtype=y_prev.dtype)
+        )
         flow_corr_prev = correction_limit * torch.tanh(raw[:, 0:2]) * repair_gate
         flow_corr_next = correction_limit * torch.tanh(raw[:, 2:4]) * repair_gate
         flow_t_to_prev = base_flow_t_to_prev + flow_corr_prev
@@ -171,7 +165,7 @@ class OFIM(nn.Module):
         candidate_next = backwarp(
             y_next, flow_t_to_next, align_corners=self.align_corners, mode="bicubic"
         )
-        temporal_prior_prev = (1.0 - tau_map).clamp(
+        temporal_prior_prev = prior.clamp(
             self.blend_prior_epsilon, 1.0 - self.blend_prior_epsilon
         )
         weight_prev = torch.sigmoid(torch.logit(temporal_prior_prev) + raw[:, 4:5])
@@ -188,23 +182,16 @@ class OFIM(nn.Module):
         corrected_anchor = (
             weight_prev * candidate_prev + weight_next * candidate_next
         ).clamp(0.0, 1.0)
-        base_anchor = (
-            (1.0 - tau_map) * base_candidate_prev
-            + (1.0 - (1.0 - tau_map)) * base_candidate_next
-        ).clamp(0.0, 1.0)
-        time_average = ((1.0 - tau_map) * y_prev + tau_map * y_next).clamp(
-            0.0, 1.0
-        )
+        base_anchor = (prior * base_candidate_prev + (1.0 - prior) * base_candidate_next).clamp(0.0, 1.0)
+        time_average = (prior * y_prev + tau_map * y_next).clamp(0.0, 1.0)
         motion_output = (
             base_anchor + repair_gate * (corrected_anchor - base_anchor)
         ).clamp(0.0, 1.0)
         motion = static_mask * time_average + repair_support * motion_output
-        valid = flow_sampling_valid_mask(flow_t_to_prev) & flow_sampling_valid_mask(flow_t_to_next)
-        valid &= flow_sampling_valid_mask(base_flow_t_to_prev) & flow_sampling_valid_mask(base_flow_t_to_next)
+        valid = base_valid & flow_sampling_valid_mask(flow_t_to_prev) & flow_sampling_valid_mask(flow_t_to_next)
         displacement = torch.maximum(_norm(flow_t_to_prev), _norm(flow_t_to_next))
-        raw = (y_prev - y_next).abs()
         aligned = (candidate_prev - candidate_next).abs()
-        weight = _static_weight(static_mask, valid, raw, aligned, displacement, **self.blend)
+        weight = _static_weight(static_mask, valid, raw_difference, aligned, displacement, **self.blend)
         return weight * time_average + (1 - weight) * motion
 
 
@@ -245,35 +232,6 @@ class _ModalityStem(nn.Module):
         return self.net(value)
 
 
-def _temporal_condition(
-    tau: Tensor,
-    temporal_span: Tensor,
-    *,
-    height: int,
-    width: int,
-    max_span: float,
-) -> Tensor:
-    tau = tau.reshape(-1)
-    temporal_span = temporal_span.reshape(-1).to(device=tau.device, dtype=tau.dtype)
-    tau_map = tau.view(-1, 1, 1, 1).expand(-1, 1, height, width)
-    span_map = (
-        (temporal_span / max_span)
-        .clamp(0.0, 1.0)
-        .view(-1, 1, 1, 1)
-        .expand_as(tau_map)
-    )
-    return torch.cat(
-        (
-            tau_map,
-            1.0 - tau_map,
-            span_map,
-            tau_map * span_map,
-            (1.0 - tau_map) * span_map,
-        ),
-        dim=1,
-    )
-
-
 def _correction_limit(
     temporal_span: Tensor,
     *,
@@ -287,19 +245,7 @@ def _correction_limit(
     return (short_px + alpha * (long_px - short_px)).view(-1, 1, 1, 1)
 
 
-def _static_mask(
-    y_prev: Tensor,
-    y_next: Tensor,
-    flow_t_to_prev: Tensor,
-    flow_t_to_next: Tensor,
-    *,
-    max_difference: float,
-    erode_radius: int,
-) -> Tensor:
-    valid = flow_sampling_valid_mask(flow_t_to_prev) & flow_sampling_valid_mask(
-        flow_t_to_next
-    )
-    support = ((y_next - y_prev).abs() <= max_difference) & valid
+def _static_mask(support: Tensor, erode_radius: int) -> Tensor:
     if erode_radius > 0:
         kernel = 2 * erode_radius + 1
         rejected = F.max_pool2d(
@@ -309,7 +255,7 @@ def _static_mask(
             padding=erode_radius,
         )
         support = rejected <= 0.0
-    return support.to(dtype=y_prev.dtype)
+    return support
 
 
 def _prepare_tau(reference: Tensor, tau: Tensor) -> Tensor:
@@ -353,7 +299,6 @@ def _prepare_flow_pair(
     reference: Tensor,
     first: Tensor,
     second: Tensor,
-    name: str,
 ) -> tuple[Tensor, Tensor]:
     expected = (
         reference.shape[0],
@@ -362,7 +307,7 @@ def _prepare_flow_pair(
         reference.shape[-1],
     )
     if tuple(first.shape) != expected or tuple(second.shape) != expected:
-        raise ValueError(f"{name} flows must have shape {expected}")
+        raise ValueError(f"target flows must have shape {expected}")
     return (
         first.to(device=reference.device, dtype=reference.dtype),
         second.to(device=reference.device, dtype=reference.dtype),
@@ -374,26 +319,15 @@ def _validate_inputs(
     y_next: Tensor,
     ir_prev: Tensor,
     ir_next: Tensor,
-    fused_channels: int,
 ) -> None:
-    if (
-        y_prev.ndim != 4
-        or y_prev.shape != y_next.shape
-        or y_prev.shape[1] != fused_channels
-    ):
+    if y_prev.ndim != 4 or y_prev.shape != y_next.shape or y_prev.shape[1] != 1:
         raise ValueError("fused endpoints must be matching BCHW tensors")
-    expected_ir = (
-        y_prev.shape[0],
-        1,
-        y_prev.shape[-2],
-        y_prev.shape[-1],
-    )
-    if tuple(ir_prev.shape) != expected_ir or tuple(ir_next.shape) != expected_ir:
-        raise ValueError(f"IR endpoints must have shape {expected_ir}")
+    if ir_prev.shape != y_prev.shape or ir_next.shape != y_prev.shape:
+        raise ValueError(f"IR endpoints must have shape {tuple(y_prev.shape)}")
 
 
 def _num_groups(channels: int) -> int:
-    for groups in (32, 16, 8, 4, 2, 1):
+    for groups in (32, 16, 8, 4, 2):
         if channels % groups == 0:
             return groups
     return 1

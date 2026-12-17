@@ -147,11 +147,7 @@ def _candidate_weight_prior_loss(
     disagreement = (
         output["warp_y_prev"].detach() - output["warp_y_next"].detach()
     ).abs()
-    if disagreement.shape[1] != predicted_prev.shape[1]:
-        disagreement = disagreement.mean(dim=1, keepdim=True)
-    spatial_weight = (
-        mask.detach().to(dtype=predicted_prev.dtype) * disagreement.clamp(0.0, 1.0)
-    )
+    spatial_weight = mask * disagreement.clamp(0.0, 1.0)
     return _masked_charbonnier(
         predicted_prev - (1.0 - tau_map),
         spatial_weight,
@@ -195,13 +191,12 @@ def _endpoint_reconstruction_loss(
         next_to_target, target_to_prev,
         align_corners=align_corners, threshold=validity_threshold,
     ) & _finite_mask(recon_next, next_to_target, target_to_prev)
-    detached_repair = repair_mask.detach().to(dtype=y_prev.dtype)
     valid_prev = valid_prev & (
-        backwarp(detached_repair, prev_to_target, align_corners=align_corners)
+        backwarp(repair_mask, prev_to_target, align_corners=align_corners)
         > repair_mask_threshold
     )
     valid_next = valid_next & (
-        backwarp(detached_repair, next_to_target, align_corners=align_corners)
+        backwarp(repair_mask, next_to_target, align_corners=align_corners)
         > repair_mask_threshold
     )
     prev_charbonnier = _masked_charbonnier(

@@ -5,12 +5,12 @@ import random
 import numpy as np
 
 from ofim import ROOT, load_config
-from ofim.data import frame_names
+from ofim.data import frame_names, modality_dir
 
 
-def sequences_at(root):
+def sequences_at(root, sources):
     fused = root / "fused"
-    infrared = root / "infrared"
+    infrared = modality_dir(root, "infrared", sources)
     if not fused.is_dir() or not infrared.is_dir():
         raise FileNotFoundError(f"Expected {fused}/<sequence> and {infrared}/<sequence>")
     sequences = []
@@ -51,9 +51,10 @@ def build_rows(sequences, cfg):
 def training_order(rows, cfg):
     weights = cfg["gap_weights"]
     size = cfg["epoch_samples"]
-    if size <= 0 or min(weights.values()) <= 0 or not math.isclose(sum(weights.values()), 1):
+    total = sum(weights.values())
+    if size <= 0 or not weights or min(weights.values()) <= 0 or not math.isclose(total, 1):
         raise ValueError("Expected a positive epoch size and positive gap weights summing to 1")
-    exact = {k: size * (v / sum(weights.values())) for k, v in weights.items()}
+    exact = {k: size * (v / total) for k, v in weights.items()}
     quotas = {k: math.floor(v) for k, v in exact.items()}
     priority = sorted(weights, key=lambda k: (exact[k] - quotas[k], weights[k], -k), reverse=True)
     for k in priority[:size - sum(quotas.values())]:
@@ -80,9 +81,9 @@ def training_order(rows, cfg):
     return selected.ravel()[:count]
 
 
-def prepare(cfg):
+def prepare(cfg, sources):
     root = ROOT / cfg["root"]
-    sequences = sequences_at(root)
+    sequences = sequences_at(root, sources)
     rows = build_rows(sequences, cfg)
     order = training_order(rows, cfg)
     return sequences, rows[order]
@@ -93,8 +94,9 @@ if __name__ == "__main__":
         description="Export sampled training intervals to TSV. Optional: train.py samples them directly."
     )
     parser.add_argument("--config", default="config.yaml")
-    cfg = load_config(parser.parse_args().config)["train"]
-    sequences, rows = prepare(cfg)
+    config = load_config(parser.parse_args().config)
+    cfg = config["train"]
+    sequences, rows = prepare(cfg, config.get("sources", {}))
     output = ROOT / cfg["output"] / "intervals.tsv"
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("w", encoding="utf-8") as stream:

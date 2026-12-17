@@ -5,6 +5,13 @@ from torch import Tensor
 from torch.nn import functional as F
 
 
+def _sample_coordinates(flow: Tensor) -> tuple[Tensor, Tensor]:
+    height, width = flow.shape[-2:]
+    y = torch.arange(height, device=flow.device, dtype=flow.dtype)
+    x = torch.arange(width, device=flow.device, dtype=flow.dtype)
+    return x + flow[:, 0], y[:, None] + flow[:, 1]
+
+
 def backwarp(image: Tensor, flow: Tensor, *, align_corners: bool, mode: str = "bilinear") -> Tensor:
     if image.ndim != 4 or flow.ndim != 4:
         raise ValueError("image and flow must be BCHW tensors")
@@ -12,14 +19,8 @@ def backwarp(image: Tensor, flow: Tensor, *, align_corners: bool, mode: str = "b
         raise ValueError(f"flow must have 2 channels, got {flow.shape[1]}")
     if image.shape[0] != flow.shape[0] or image.shape[-2:] != flow.shape[-2:]:
         raise ValueError("image and flow batch/spatial shapes must match")
-    batch, _, height, width = image.shape
-    yy, xx = torch.meshgrid(
-        torch.arange(height, device=image.device, dtype=image.dtype),
-        torch.arange(width, device=image.device, dtype=image.dtype),
-        indexing="ij",
-    )
-    grid_x = xx.unsqueeze(0).expand(batch, -1, -1) + flow[:, 0]
-    grid_y = yy.unsqueeze(0).expand(batch, -1, -1) + flow[:, 1]
+    height, width = image.shape[-2:]
+    grid_x, grid_y = _sample_coordinates(flow)
     if align_corners:
         norm_x = 2.0 * grid_x / max(width - 1, 1) - 1.0
         norm_y = 2.0 * grid_y / max(height - 1, 1) - 1.0
@@ -39,14 +40,8 @@ def backwarp(image: Tensor, flow: Tensor, *, align_corners: bool, mode: str = "b
 def flow_sampling_valid_mask(flow: Tensor) -> Tensor:
     if flow.ndim != 4 or flow.shape[1] != 2:
         raise ValueError("flow must have shape [B,2,H,W]")
-    batch, _, height, width = flow.shape
-    yy, xx = torch.meshgrid(
-        torch.arange(height, device=flow.device, dtype=flow.dtype),
-        torch.arange(width, device=flow.device, dtype=flow.dtype),
-        indexing="ij",
-    )
-    sample_x = xx.unsqueeze(0).expand(batch, -1, -1) + flow[:, 0]
-    sample_y = yy.unsqueeze(0).expand(batch, -1, -1) + flow[:, 1]
+    height, width = flow.shape[-2:]
+    sample_x, sample_y = _sample_coordinates(flow)
     return (
         (sample_x >= 0.0)
         & (sample_x <= float(width - 1))

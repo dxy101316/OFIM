@@ -1,3 +1,6 @@
+sources:
+  M3SVD: ../sources/M3SVD
+  HDO: ../sources/HDO
 train:
   root: datasets/M3SVD/train
   seed: 0
@@ -63,7 +66,7 @@ inference:
   input: datasets/HDO/test
   sequence: null
   left: null
-  output: outputs/predictions
+  output: null
   gap: 5
   color: true
   crop: null
