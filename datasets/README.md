@@ -1,56 +1,34 @@
-# Using your own dataset
+# M3SVD and HDO frame layout
 
-Run a third-party fusion method such as [VideoFusion](https://github.com/Linfeng-Tang/VideoFusion) on aligned visible and infrared videos first. OFIM does not run the fusion method. Choose one of the two layouts below for each dataset.
+Run a third-party fusion method on synchronized visible and infrared frames before using OFIM. Put each sequence directly under its modality folder. Do not add an extra method folder between `fused/` and the sequence.
 
-## External-source layout
-
-When `sources` specifies an external path for your dataset, keep **only the fused frames** in this directory. This is the default for M3SVD and HDO.
-
-Create one folder per sequence. Replace `MyData` with any dataset name:
-
-```text
-datasets/
-  MyData/
-    train/fused/scene01/0001.png
-    test/fused/scene02/0001.png
-```
-
-In [config.yaml](../config.yaml), add `MyData: ../sources/MyData` under `sources`. The key must match the folder name. Set `train.root` to `datasets/MyData/train` and `inference.input` to `datasets/MyData/test`. Do not append `fused/` to either path.
-
-Keep the corresponding source frames outside the repository. With the example configuration, the source root is `../sources/MyData` relative to the repository root:
-
-```text
-../sources/MyData/
-  train/infrared_Enhance/scene01/0001.png
-  train/visible_Enhance/scene01/0001.png
-  test/infrared_Enhance/scene02/0001.png
-  test/visible_Enhance/scene02/0001.png
-```
-
-## Split-local layout
-
-To read `infrared/` and `visible/` alongside `fused/`, set `sources: {}` in [config.yaml](../config.yaml). To use this layout for just one dataset, remove its entry under `sources` or set its value to `null`. An explicit external path takes precedence.
-
-```text
-datasets/MyData/
-  train/fused/scene01/0001.png
-  train/infrared/scene01/0001.png
-  test/fused/scene02/0001.png
-  test/infrared/scene02/0001.png
-  test/visible/scene02/0001.png
-```
-
-Set `train.root` to `datasets/MyData/train` and `inference.input` to `datasets/MyData/test`. Use the same sequence, left frame and gap as in the [main example](../README.md#configure-ofim). Training does not read the original visible frames.
-
-## Frame requirements
-
-For either layout, repeat the example for every frame. All streams must have matching sequence names, zero-padded filenames, extensions and dimensions. Do not put an extra fusion-method folder between `fused/` and the sequence.
-
-| Task | What the scripts need |
+| Split | Required folders under the split |
 | --- | --- |
-| Train | Matching fused and infrared file lists. The default K values require at least one sequence with 34 frames. |
-| Interpolate a simulated gap | Keep the full fused file list. For K missing frames, supply at least K + 2 consecutive files starting with the left endpoint. Only the two fused and infrared endpoints are read for prediction. |
-| Compute all eight metrics | Keep the fused, infrared and visible reference frames for every target time. Do not replace the references with predictions. |
-| Interpolate a real gap | Use the [four endpoint files](../README.md#missing-frames-without-references) instead of a complete sequence. |
+| `M3SVD/train/` | `fused/`, `infrared/` |
+| `M3SVD/test/` | `fused/`, `infrared/`, `visible/` for all eight metrics |
+| `HDO/test/` | `fused/`, `infrared/`, `visible/` for all eight metrics |
 
-Use disjoint training and test sequences. You can skip the training split when using the bundled checkpoint. See the [configuration and commands](../README.md#configure-ofim) for a complete example.
+If you prepare a separate HDO training split, use `HDO/train/fused/` and `HDO/train/infrared/` and set `train.root` to `datasets/HDO/train`. Keep training and test sequences disjoint.
+
+## Match the frames
+
+Use one 8-bit image per time step, with the same sequence name, filename, extension and resolution in every stream. Files are sorted lexicographically, so use zero-padded names. PNG, JPG/JPEG, BMP and TIF/TIFF are supported.
+
+```text
+M3SVD/train/fused/0105_1613/0000.png
+M3SVD/train/infrared/0105_1613/0000.png
+
+M3SVD/test/fused/0111_1716/0000.png
+M3SVD/test/infrared/0111_1716/0000.png
+M3SVD/test/visible/0111_1716/0000.png
+
+HDO/test/fused/a/000001.jpg
+HDO/test/infrared/a/000001.jpg
+HDO/test/visible/a/000001.jpg
+```
+
+- **Training:** the fused and infrared file lists must match. The default configuration needs at least one sequence of 34 frames. Visible frames are needed by the upstream fusion method, not by OFIM training.
+- **Inference:** keep the complete fused sequence when simulating a gap. You need at least K + 2 consecutive frames starting at the left endpoint. OFIM reads only the two fused and infrared endpoints. For a real gap, use [four endpoint files](../README.md#missing-frames-without-references).
+- **Evaluation:** retain the original fused, infrared and visible frames for every missing position. Do not replace reference frames with predictions.
+
+Set `train.root` and `inference.input` to the corresponding split directories in [config.yaml](../config.yaml). See the [training, inference and evaluation commands](../README.md#configure-ofim).

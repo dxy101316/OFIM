@@ -5,20 +5,16 @@ import math
 import torch
 
 from ofim import ROOT, device, interval_config
-from ofim.data import interval_paths, modality_dir, prediction_paths, read_image
+from ofim.data import interval_paths, prediction_paths, read_image
 from ofim.metrics import evaluate, motion_mask
 
 
 def measure(config):
     settings, params = config["inference"], config["metrics"]
-    sources = config.get("sources", {})
-    endpoints, targets = interval_paths(settings, sources)
+    endpoints, targets = interval_paths(settings)
     files = prediction_paths(settings, endpoints, targets)
     folder = files[0].parent
     reference = ROOT / (params["reference"] or (settings["input"] if targets else "datasets/reference"))
-    ref_sources = {} if params["reference"] or targets is None else sources
-    infrared = modality_dir(reference, "infrared", ref_sources)
-    visible = modality_dir(reference, "visible", ref_sources)
     crop = settings["crop"]
     dev = device()
 
@@ -40,8 +36,8 @@ def measure(config):
     rows = []
     for path, target in zip(files, targets):
         result = evaluate(read(path, size=None), read(reference / "fused" / target, normalize=True),
-                          read(infrared / target),
-                          read(visible / target, "RGB"), mask, params["psnr_epsilon"])
+                          read(reference / "infrared" / target),
+                          read(reference / "visible" / target, "RGB"), mask, params["psnr_epsilon"])
         rows.append({key: values[0] for key, values in result.items()})
     return files, rows
 

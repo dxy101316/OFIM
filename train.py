@@ -45,8 +45,7 @@ def train(config, resume=False):
     random.seed(cfg["seed"])
     np.random.seed(cfg["seed"])
     torch.manual_seed(cfg["seed"])
-    sources = config.get("sources", {})
-    sequences, rows = prepare(cfg, sources)
+    sequences, rows = prepare(cfg)
     output.mkdir(parents=True, exist_ok=True)
     model = OFIM(**config["model"], align_corners=flow["align_corners"]).to(dev).train()
     criterion = OFIMLoss(**config["loss"], projection_iterations=flow["projection_iterations"],
@@ -67,7 +66,7 @@ def train(config, resume=False):
         scaler.load_state_dict(state["scaler"])
         start = state["step"]
     dataset = TrainingPairs(ROOT / cfg["root"], sequences, rows[start * cfg["batch_size"]:],
-                            cfg["crop"], flow["dis"], sources)
+                            cfg["crop"], flow["dis"])
     batches = DataLoader(dataset, batch_size=cfg["batch_size"], num_workers=cfg["workers"],
                          pin_memory=dev.type == "cuda")
     for step, batch in enumerate(batches, start + 1):
@@ -99,8 +98,7 @@ def train(config, resume=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Train OFIM on all paired sequences under train.root. No validation split is made.",
-        epilog="Use fused/<sequence>/ under train.root and matching infrared frames under "
-               "the configured source root or in infrared/<sequence>/ alongside fused/. "
+        epilog="Place matching fused/<sequence>/ and infrared/<sequence>/ folders under train.root. "
                "Defaults require 256x256 or larger images and at least one sequence of 34 frames. "
                "The final weights are saved to outputs/train/ofim.pt.",
     )

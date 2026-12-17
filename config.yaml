@@ -1,6 +1,3 @@
-sources:
-  M3SVD: ../sources/M3SVD
-  HDO: ../sources/HDO
 train:
   root: datasets/M3SVD/train
   seed: 0

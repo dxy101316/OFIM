@@ -14,14 +14,7 @@ def frame_names(folder):
                   if p.is_file() and p.suffix.lower() in {".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff"})
 
 
-def modality_dir(root, kind, sources):
-    source = (sources or {}).get(root.parent.name)
-    if kind == "fused" or not source:
-        return root / kind
-    return ROOT / source / root.name / f"{kind}_Enhance"
-
-
-def interval_paths(settings, sources):
+def interval_paths(settings):
     root = ROOT / settings["input"]
     sequence, left, gap = settings["sequence"], settings["left"], settings["gap"]
     if not isinstance(gap, int) or gap < 1:
@@ -47,8 +40,11 @@ def interval_paths(settings, sources):
     end = start + gap + 1
     if end >= len(names):
         raise ValueError(f"Need {gap + 2} consecutive frames starting at {left or 'the first frame'}")
-    paths = [modality_dir(root, kind, sources) / sequence / names[i]
+    paths = [root / kind / sequence / names[i]
              for kind in ("fused", "infrared") for i in (start, end)]
+    for path in paths:
+        if not path.is_file():
+            raise FileNotFoundError(f"Missing boundary frame: {path}")
     targets = [Path(sequence) / name for name in names[start + 1:end]]
     return paths, targets
 
@@ -86,8 +82,8 @@ def dis_pair(left, right, parameters):
 
 
 class TrainingPairs(Dataset):
-    def __init__(self, root, sequences, rows, crop, dis, sources):
-        self.folders = (root / "fused", modality_dir(root, "infrared", sources))
+    def __init__(self, root, sequences, rows, crop, dis):
+        self.folders = (root / "fused", root / "infrared")
         self.sequences = sequences
         self.rows = rows
         self.crop = crop

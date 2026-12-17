@@ -5,12 +5,12 @@ import random
 import numpy as np
 
 from ofim import ROOT, load_config
-from ofim.data import frame_names, modality_dir
+from ofim.data import frame_names
 
 
-def sequences_at(root, sources):
+def sequences_at(root):
     fused = root / "fused"
-    infrared = modality_dir(root, "infrared", sources)
+    infrared = root / "infrared"
     if not fused.is_dir() or not infrared.is_dir():
         raise FileNotFoundError(f"Expected {fused}/<sequence> and {infrared}/<sequence>")
     sequences = []
@@ -18,7 +18,7 @@ def sequences_at(root, sources):
         if not path.is_dir():
             continue
         frames = frame_names(path)
-        if not frames or frames != frame_names(infrared / path.name):
+        if not frames or not (infrared / path.name).is_dir() or frames != frame_names(infrared / path.name):
             raise ValueError(f"{path.name}: missing or mismatched fused and infrared frames")
         sequences.append((path.name, frames))
     if not sequences:
@@ -81,9 +81,9 @@ def training_order(rows, cfg):
     return selected.ravel()[:count]
 
 
-def prepare(cfg, sources):
+def prepare(cfg):
     root = ROOT / cfg["root"]
-    sequences = sequences_at(root, sources)
+    sequences = sequences_at(root)
     rows = build_rows(sequences, cfg)
     order = training_order(rows, cfg)
     return sequences, rows[order]
@@ -94,9 +94,8 @@ if __name__ == "__main__":
         description="Export sampled training intervals to TSV. Optional: train.py samples them directly."
     )
     parser.add_argument("--config", default="config.yaml")
-    config = load_config(parser.parse_args().config)
-    cfg = config["train"]
-    sequences, rows = prepare(cfg, config.get("sources", {}))
+    cfg = load_config(parser.parse_args().config)["train"]
+    sequences, rows = prepare(cfg)
     output = ROOT / cfg["output"] / "intervals.tsv"
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("w", encoding="utf-8") as stream:

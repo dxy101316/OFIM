@@ -45,7 +45,7 @@ def load_model(config, dev):
 def infer(config, model, dev):
     settings = config["inference"]
     gap, crop = settings["gap"], settings["crop"]
-    paths, targets = interval_paths(settings, config.get("sources", {}))
+    paths, targets = interval_paths(settings)
     files = prediction_paths(settings, paths, targets)
     output = files[0].parent
     if settings["output"] and output.exists() and any(output.iterdir()):
