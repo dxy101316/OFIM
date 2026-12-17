@@ -17,8 +17,8 @@
 OFIM interpolates missing frames in an infrared-visible video that has already been fused by a third-party method. Bidirectional flow candidate construction (BFCC) warps the two known fused frames toward each missing position. Infrared feature extraction (IFE) provides thermal guidance from the matching infrared frames. Optical flow correction and fused-frame reconstruction (OFF) uses Spatial Mamba to predict residual flow corrections and blending weights. Training is self-supervised: a temporal prior regularizes the blending weights, and each known frame is reconstructed from the opposite candidate. Missing fused frames are not training targets.
 </p>
 
-<p align="center">
-  <img src="assets/framework.png" alt="OFIM framework" width="94%">
+<p align="right">
+  <img src="assets/framework.png" alt="OFIM framework" width="95.17%">
 </p>
 
 ## Media
@@ -112,10 +112,27 @@ Use the same interval, crop and output settings for both commands. With an expli
 
 The CSV includes one row per frame and a final `mean` row for the interval. Metrics use the luminance predictions, not the optional previews in `color/`.
 
-| Group | CSV columns | References at each target time |
-| --- | --- | --- |
-| Reconstruction | PSNR, SSIM, D-PSNR, D-MAE | Original fused frame. The dynamic mask comes from the two fused endpoints. |
-| Fusion quality | VIF, Qabf, QY, QCB | Aligned IR and visible frames |
+<table>
+  <thead>
+    <tr>
+      <th width="17%" align="left">Group</th>
+      <th width="34%" align="left">CSV columns</th>
+      <th width="49%" align="left">References at each target time</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Recon&shy;struction</td>
+      <td>PSNR, SSIM, D-PSNR, D-MAE</td>
+      <td>Original fused frame. The dynamic mask comes from the two fused endpoints.</td>
+    </tr>
+    <tr>
+      <td>Fusion quality</td>
+      <td>VIF, Qabf, QY, QCB</td>
+      <td>Aligned IR and visible frames</td>
+    </tr>
+  </tbody>
+</table>
 
 Lower D-MAE is better; higher is better for the other seven metrics. All three streams must have matching dimensions of at least 41 × 41 pixels after cropping.
 
