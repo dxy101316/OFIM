@@ -18,7 +18,7 @@ OFIM interpolates missing frames in an infrared-visible video that has already b
 </p>
 
 <p align="center">
-  <img src="assets/framework.png" alt="OFIM framework" width="100%">
+  <img src="assets/framework.png" alt="OFIM framework" width="94%">
 </p>
 
 ## Media
@@ -114,10 +114,10 @@ The CSV includes one row per frame and a final `mean` row for the interval. Metr
 
 | Group | CSV columns | References at each target time |
 | --- | --- | --- |
-| Reconstruction | PSNR ↑, SSIM ↑, D-PSNR ↑, D-MAE ↓ | Original fused frame. The dynamic mask comes from the two fused endpoints. |
-| Fusion quality | VIF ↑, Qabf ↑, QY ↑, QCB ↑ | Aligned IR and visible frames |
+| Reconstruction | PSNR, SSIM, D-PSNR, D-MAE | Original fused frame. The dynamic mask comes from the two fused endpoints. |
+| Fusion quality | VIF, Qabf, QY, QCB | Aligned IR and visible frames |
 
-`Qabf`, `QY` and `QCB` denote $Q^{AB/F}$, $Q_Y$ and $Q_{CB}$. Lower D-MAE is better; higher is better for the other seven metrics. All three streams must have matching dimensions of at least 41 × 41 pixels after cropping.
+Lower D-MAE is better; higher is better for the other seven metrics. All three streams must have matching dimensions of at least 41 × 41 pixels after cropping.
 
 ## Train on M3SVD
 
