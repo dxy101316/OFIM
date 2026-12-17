@@ -157,7 +157,7 @@ python metrics.py --input input --gap 5 --output results/gap --reference referen
 
 ## Citation
 
-If you find this work useful, please cite:
+We would greatly appreciate it if you could consider citing our paper:
 
 ```bibtex
 @misc{ofim,
