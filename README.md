@@ -46,6 +46,8 @@ python -m pip install --no-build-isolation -r requirements.txt
 
 ## Prepare M3SVD and HDO
 
+<div align="justify">
+
 1. Download [M3SVD](https://github.com/Linfeng-Tang/M3SVD) or [HDO](https://github.com/xiehousheng/HDO). Use synchronized, spatially aligned visible and infrared (IR) frames. For HDO, use the aligned pairs. Keep training and test sequences separate.
 2. Run a third-party video fusion method such as [VideoFusion](https://github.com/Linfeng-Tang/VideoFusion) on the visible and IR frames of each sequence. Export one fused image per pair, preserving the original resolution, sequence name and filename. OFIM interpolates fused frames; it does not perform the initial fusion.
 3. Place the fused and matching IR sequence folders **side by side under the same split**. Include visible frames in the test split to compute all eight metrics. You can skip the training split when using the bundled weights.
@@ -105,7 +107,7 @@ python test.py --input datasets/M3SVD/test --sequence 0111_1716 --left 0000.png 
 python metrics.py --input datasets/M3SVD/test --sequence 0111_1716 --left 0000.png --gap 3
 ```
 
-Each pair processes **one interval**, not the entire test set. For the HDO example, OFIM reads the fused and IR frames at `000001.jpg` and `000007.jpg` and predicts the five frames in between. The predictions go to `results/HDO/a_K5_000001_000002.png` through `a_K5_000001_000006.png`. The scores go to `results/HDO/a_K5_000001_000002_metrics.csv`.
+Each pair of commands processes **one interval**, not the entire test set. In the HDO example, OFIM uses fused and IR frames 1 and 7 to reconstruct frames 2–6. The five PNGs and the metrics CSV are saved in `results/HDO/`. Output filenames preserve the original frame numbering, e.g., `a_K5_001_002.png` for three-digit inputs.
 
 Use the same interval, crop and output settings for both commands. With an explicit `--output`, use a new or empty directory. Predictions are numbered from `0001.png` and scores are written to `metrics.csv` in that directory.
 
@@ -150,3 +152,20 @@ Inference does not need intermediate frames. **You cannot compute all eight metr
 ```bash
 python metrics.py --input input --gap 5 --output results/gap --reference reference
 ```
+
+</div>
+
+## Citation
+
+If you find this work useful, please cite:
+
+```bibtex
+@misc{ofim,
+  title  = {OFIM: An Optical Flow-Driven Frame Interpolation Model for Infrared-Visible Video Fusion},
+  author = {Xinyang Deng and Zeyu Wang and Kedi Lyu},
+  year   = {2026},
+  url    = {https://arxiv.org/abs/2612.24024}
+}
+```
+
+For questions, please contact [xinyang@dlnu.edu.cn](mailto:xinyang@dlnu.edu.cn).
